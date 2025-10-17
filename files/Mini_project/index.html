@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WealthFlow Lite - คำนวณภาษี</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script> 
+    
+    <style>
+        /* ส่วนที่แก้ไข: โค้ด CSS ที่หลุดมาถูกย้ายมาไว้ในแท็ก style */
+        body {
+            font-family: 'Tahoma', sans-serif;
+            margin: 20px;
+            background-color: #f8f9fa;
+        }
+        .container {
+            background-color: #ffffff;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            max-width: 500px;
+            margin: 20px auto;
+        }
+        h1 {
+            text-align: center;
+            color: #007bff;
+            border-bottom: 2px solid #007bff;
+            padding-bottom: 10px;
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+            color: #343a40;
+        }
+        input[type="number"] {
+            width: 100%;
+            padding: 12px;
+            margin-bottom: 20px;
+            border: 1px solid #ced4da;
+            border-radius: 6px;
+            box-sizing: border-box;
+            font-size: 16px;
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            background-color: #28a745;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 18px;
+            font-weight: bold;
+            transition: background-color 0.3s;
+        }
+        button:hover {
+            background-color: #1e7e34;
+        }
+        .result-box {
+            margin-top: 25px;
+            padding: 20px;
+            border: 2px solid #17a2b8;
+            background-color: #e2f7fb;
+            color: #0c5460;
+            border-radius: 6px;
+            text-align: center;
+        }
+        .result-box strong {
+            font-size: 24px;
+            color: #d9534f; /* สีแดงสำหรับผลลัพธ์ */
+            display: block;
+            margin-top: 5px;
+        }
+        .error {
+            color: #dc3545;
+            text-align: center;
+            margin-top: 15px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>คำนวณภาษีเงินได้บุคคลธรรมดา 🇹🇭</h1>
+        <p style="text-align: center; color: #6c757d;">(อิงตามอัตราขั้นบันได)</p>
+
+        <label for="netIncome">รายได้สุทธิที่ใช้คำนวณภาษี (บาท):</label>
+        <input type="number" id="netIncome" placeholder="กรอกรายได้สุทธิ เช่น 500000" required>
+
+        <button onclick="calculateTax()">คำนวณ</button>
+
+        <div class="result-box" id="taxResult">
+            จำนวนภาษีที่ต้องจ่าย: <strong>-</strong>
+        </div>
+
+        <p class="error" id="errorMessage"></p>
+    </div>
+
+    <script>
+        // ตารางอัตราภาษีอ้างอิงตามรูปภาพที่แนบมา (หน่วยเป็นบาท)
+        const taxBrackets = [
+            // { max: ขีดจำกัดบนของขั้น, rate: อัตรา, baseTax: ภาษีสะสมก่อนหน้านี้ }
+            { max: 150000, rate: 0.00, baseTax: 0 },
+            { max: 300000, rate: 0.05, baseTax: 0 }, // 150,000 * 0.00
+            { max: 500000, rate: 0.10, baseTax: 7500 }, // ภาษีจาก 300,000 คือ 7,500
+            { max: 750000, rate: 0.15, baseTax: 27500 }, // ภาษีจาก 500,000 คือ 27,500
+            { max: 1000000, rate: 0.20, baseTax: 65000 }, // ภาษีจาก 750,000 คือ 65,000
+            { max: 2000000, rate: 0.25, baseTax: 115000 }, // ภาษีจาก 1,000,000 คือ 115,000
+            { max: 5000000, rate: 0.30, baseTax: 365000 }, // ภาษีจาก 2,000,000 คือ 365,000
+            { max: Infinity, rate: 0.35, baseTax: 1265000 } // ภาษีจาก 5,000,000 คือ 1,265,000
+        ];
+        
+        // ฟังก์ชันคำนวณภาษีแบบขั้นบันได
+        function calculateTax() {
+            const netIncomeInput = document.getElementById('netIncome').value;
+            const netIncome = parseFloat(netIncomeInput);
+            const resultBox = document.getElementById('taxResult');
+            const errorElement = document.getElementById('errorMessage');
+
+            // 1. ตรวจสอบความถูกต้องของข้อมูล
+            if (isNaN(netIncome) || netIncome < 0) {
+                errorElement.textContent = "❗ กรุณากรอก 'รายได้สุทธิ' เป็นตัวเลขที่ถูกต้องและไม่ติดลบ";
+                resultBox.querySelector('strong').textContent = "-";
+                return;
+            } else {
+                errorElement.textContent = "";
+            }
+
+            // 2. คำนวณภาษีแบบขั้นบันได
+            let totalTax = 0;
+            let previousMax = 0;
+
+            for (let i = 0; i < taxBrackets.length; i++) {
+                const bracket = taxBrackets[i];
+                
+                // ขีดจำกัดบนของขั้นปัจจุบัน
+                const bracketMax = bracket.max;
+                
+                // ขีดจำกัดล่างของขั้นปัจจุบัน (คือขีดจำกัดบนของขั้นก่อนหน้า)
+                const bracketStart = previousMax; 
+                
+                // เงินได้ส่วนที่ต้องนำมาคำนวณในขั้นนี้ (ส่วนต่างระหว่างขีดจำกัด)
+                const taxableInThisBracket = Math.min(netIncome, bracketMax) - bracketStart;
+
+                if (taxableInThisBracket > 0) {
+                    // คำนวณภาษีสำหรับส่วนต่างของรายได้ในขั้นนี้
+                    const taxInThisBracket = taxableInThisBracket * bracket.rate;
+                    totalTax += taxInThisBracket;
+                }
+
+                // ถ้าเงินได้สุทธิไม่ถึงขีดจำกัดบนของขั้นนี้ ให้หยุดคำนวณ
+                if (netIncome <= bracketMax) {
+                    break;
+                }
+                
+                // เตรียมสำหรับขั้นถัดไป
+                previousMax = bracketMax;
+            }
+
+            // 3. แสดงผลลัพธ์
+            const formattedTax = totalTax.toLocaleString('th-TH', { 
+                style: 'currency', 
+                currency: 'THB',
+                minimumFractionDigits: 2 
+            });
+
+            resultBox.querySelector('strong').textContent = formattedTax;
+        }
+    </script>
+
+</body>
+</html>
